@@ -1,0 +1,5 @@
+{
+  "skill": "admin-guard-regression",
+  "scope_paths": "src/auth/**,src/auth.ts",
+  "target_eval_id": "continual-learning/0000"
+}
