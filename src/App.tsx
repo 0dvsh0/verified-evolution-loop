@@ -422,6 +422,12 @@ export default function App() {
     void loadPrs();
   }, [loadState, loadSkills, loadDatasets, loadPrs]);
 
+  useEffect(() => {
+    if (tab === "prs") void loadPrs();
+    if (tab === "datasets") void loadDatasets();
+    if (tab === "skills") void loadSkills();
+  }, [tab, loadPrs, loadDatasets, loadSkills]);
+
   /* toast when a pending review settles */
   const hadPending = useRef(false);
   useEffect(() => {

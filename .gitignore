@@ -5,6 +5,7 @@ node_modules/
 .eve/
 .output/
 dist/
+demo-frames/
 .vercel/
 exports/draft-prs/
 exports/prune-list.json
