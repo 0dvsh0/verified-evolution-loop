@@ -1,7 +1,8 @@
 {
   "compilerOptions": {
     "target": "ES2022",
-    "lib": ["ES2022"],
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
     "module": "ESNext",
     "moduleResolution": "bundler",
     "strict": true,
@@ -9,6 +10,6 @@
     "forceConsistentCasingInFileNames": true,
     "types": ["node"]
   },
-  "include": ["agent/**/*.ts", "evals/**/*.ts"],
+  "include": ["agent/**/*.ts", "evals/**/*.ts", "src/**/*.ts", "src/**/*.tsx", "vite.config.ts"],
   "exclude": ["agent/sandbox/workspace/**"]
 }

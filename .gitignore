@@ -4,6 +4,7 @@ node_modules/
 !.env.example
 .eve/
 .output/
+dist/
 .vercel/
 exports/*.jsonl
 exports/draft-prs/

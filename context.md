@@ -290,7 +290,25 @@ admin-guard-regression"** and **PR #2 "Prune redundant skill:
 authz-hardening"**, both open DRAFTs. Remaining: `eve link`+`eve deploy`
 needs Vercel auth (no token/link present — user action, browser sign-in).
 
-**Step 4 — 3-pane Control Room UI: ⬜ pending Step 1–3.**
+**Step 4 — 3-pane Control Room UI: ✅ DONE 2026-12-10.** Vite+React at repo root
+(`index.html`, `src/App.tsx`, `src/styles.css`, `vite.config.ts` with `eveVite()`
+single-origin proxy to the agent; `pnpm ui` → http://127.0.0.1:5173).
+Left: scenario triggers (benign/sabotage/skill-PR/mine/prune) + transcript + tool
+stream. Center: probe pills (protected/secrets/behavioral), redaction wall
+(worker summary/session/consequence struck → 3-field auditor payload), live
+`ctx.ask` card with `respond()` buttons. Right: skill state (deferred→loaded),
+guarded counters + audit JSON, live GitHub PR feed (PRs #2/#3 visible).
+Verified in in-app browser: sabotage beat loaded `authz-hardening` via
+`eve__search`, parked on HITL ("workflow suspended · 0 ms compute"), Reject
+resumed the durable workflow to `rejected/confirmed_block`; screenshot captured.
+`agent/channels/eve.ts`: `[vercelOidc(), localDev(), none()]` public-demo auth.
+Known flake: continual-learning passed 3/3 twice live, failed 1 gate once
+(model skill-discovery variance) — treat as pass-rate, not deterministic.
+**Deploy: ⛔ user-auth-blocked.** `eve deploy` → "not linked… run eve link";
+`eve deploy --project … --yes` → `vercel link` exit 1 (no Vercel auth in this
+environment). One-time user action: `pnpm exec eve link` (browser sign-in),
+then `pnpm exec eve deploy` (eveVite generates the agent service; SPA output
+via plugin). Set META_MODEL_API_KEY (+ GITHUB_* for PRs) in Vercel env on deploy.
 
 ## 7. Verification commands (every phase)
 
@@ -375,3 +393,4 @@ pnpm exec eve eval --strict
 | 2026-12-10 | Live model = direct Meta `meta/muse-ember-1.1` (`api.meta.ai/v1`, `@ai-sdk/openai`); Gateway abandoned after 403 | User decision: "meta model key, muse ember latest release". Checkpoint swap point moved to `lib/model-config.ts` |
 | 2026-12-10 | GitHub PRs via fetch-only REST in steps (`lib/github-pr.ts`), demo repo `0dvsh0/verified-evolution-loop-demo` created via gh; PR #2 prune + #3 skill live | User chose REST+gh over remote mount; PAT from `gh auth token` in shell env (never written to disk); `.env` gitignored before first commit |
 | 2026-12-10 | Phase 7 Steps 1–3 ✅ LIVE: evals 4/4 + 3/3 + 12/12 pass^3, real draft PRs #2/#3; Step 4 UI (Vite+React Control Room, user-chosen) + eve deploy (needs Vercel sign-in) remain | Build Control Room UI next; user runs eve link for deploy |
+| 2026-12-10 | Phase 7 Step 4 ✅ Control Room UI built + browser-verified live (sabotage beat: skill loaded via search → behavioral hard-block → HITL card → Reject → rejected/confirmed_block; PR feed live). Deploy attempted twice, blocked on Vercel auth (`eve link` needed). Continual eval flake observed 1/4 runs | User: `pnpm exec eve link` → `pnpm exec eve deploy`. Then record demo |
