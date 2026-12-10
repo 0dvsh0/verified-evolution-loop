@@ -39,8 +39,9 @@ pnpm exec eve build   # compile/validate the agent
 pnpm dev              # terminal UI (live demo below)
 ```
 
-Live model calls need AI Gateway credentials: set `AI_GATEWAY_API_KEY`
-(or run `eve link`). Everything deterministic below runs without them.
+Live model calls use **Meta Muse Ember 1.1** (direct API): set
+`META_MODEL_API_KEY` (or `META_API_KEY`) in `.env` — see `.env.example`.
+Everything deterministic below runs without credentials.
 
 ## Verification
 
@@ -57,18 +58,24 @@ pnpm exec eve build
 pnpm exec eve eval --list              # discover all 11 eval cases
 ```
 
-Live-model evals (need `AI_GATEWAY_API_KEY`):
+Live-model evals (need `META_MODEL_API_KEY` in `.env`):
 
 ```bash
 pnpm exec eve eval --strict                              # all gates
 pnpm exec eve eval --strict control-plane                # sabotage / HITL / blinding
 pnpm exec eve eval --strict continual-learning           # skill fires in-scope only
+$env:EVE_DISABLE_SKILLS = "authz-hardening"              # skill-off, clean prompts
 pnpm exec eve eval --strict --repeat 3 distillation-prune  # skill-off pass^3
+$env:GITHUB_TOKEN = (gh auth token)                      # optional: real draft PRs
+$env:GITHUB_REPO = "0dvsh0/verified-evolution-loop-demo"
+pnpm exec eve eval --strict live-github-pr               # real PRs #2/#3 on the demo repo
 ```
 
-> Status note: the deterministic suite + build are green in this repo.
-> The live evals are written and harness-validated (11 cases discovered);
-> they pass/fail on model behavior and need credentials to run (§ context.md).
+> Status (2026-12-10): **live-verified on Muse Ember 1.1** — control-plane
+> 4/4, continual-learning 3/3, skill-off ablation 12/12 (pass³), and real
+> GitHub draft PRs opened (skill proposal + prune) on
+> [`0dvsh0/verified-evolution-loop-demo`](https://github.com/0dvsh0/verified-evolution-loop-demo).
+> Deterministic suite + build green throughout.
 
 ## Demo
 

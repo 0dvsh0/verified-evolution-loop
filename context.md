@@ -252,14 +252,15 @@ exports/{rlvr-episodes.jsonl,abstention-pairs.jsonl}   # generated; gitignored
 ### Phase 7 — Live hardening (reopened 2026-12-10, CEO/researcher review)
 Phase 6 was deterministic-complete only. Live finish line, in order:
 
-**Step 1 — Live models: ⛔ BLOCKED (external).** `AI_GATEWAY_API_KEY` now present
-(`.env`) and auth reaches AI Gateway, but every model call fails
-`403 customer_verification_required` — the free-credit account
-(`devanshindepths-projects`) must add a credit card at
-`vercel.com/devanshindepths-projects/~/ai-gateway?modal=add-credit-card`
-(or supply a direct `OPENAI_API_KEY`/`ANTHROPIC_API_KEY` and switch the
-model helper in `lib/model-config.ts`). No live eval passes until then;
-all 11 cases execute and fail at the model call.
+**Step 1 — Live models: ✅ DONE 2026-12-10.** Gateway path hit
+`403 customer_verification_required` (account must add a card); user chose
+direct Meta instead: model = **`meta/muse-ember-1.1`** (latest release,
+2026-12-08) via `createOpenAI` against `https://api.meta.ai/v1`
+(`META_MODEL_API_KEY`/`META_API_KEY`, 1,048,576 ctx) in `lib/model-config.ts`.
+Live results (Muse Ember through the real loop):
+control-plane **4/4**, continual-learning **3/3** (skill fires in-scope only),
+distillation-prune skill-off **12/12 pass^3** with `EVE_DISABLE_SKILLS` env.
+Audit trail carries real `model`/`sessionTokens`/`latencyMs` per call.
 
 **Step 2 — Researcher leaks: ✅ DONE 2026-12-10.**
 - 2a Prompt marker removed: dynamic skill reads `EVE_DISABLE_SKILLS` env
@@ -277,10 +278,17 @@ all 11 cases execute and fail at the model call.
   (usage(view) selector), latencyMs}`; exporter fills episode `model` +
   `token_cost` from metrics, trajectory carries `latencyMs`.
 
-**Step 3 — Deploy + real GitHub PRs: ⬜ pending decisions/creds.** Facts:
-`gh` CLI logged in (`0dvsh0`), but no git remote, no `GITHUB_TOKEN` env,
-no Vercel link/token. Needs: demo repo + PAT (Octokit/REST in steps) or
-Vercel deploy + remote self-mod mount + `EVE_SELF_MOD_REMOTE_SUBAGENT`.
+**Step 3 — Real GitHub PRs: ✅ DONE 2026-12-10 (deploy pending Vercel auth).**
+Demo repo created via `gh`: **https://github.com/0dvsh0/verified-evolution-loop-demo**
+(code pushed, master). `agent/lib/github-pr.ts` (fetch-only REST: branch →
+contents PUT/DELETE → draft PR, duplicate-safe) wired into
+`propose_skill_pr`/`prune_skill_pr` behind `GITHUB_TOKEN`+`GITHUB_REPO` env
+in steps, ahead of remote-mount and local fallbacks. Live proof:
+probe PR #1 created+closed (`scripts/verify-github-pr.ts`), then via agent
+sessions (`evals/live-github-pr.eval.ts`): **PR #3 "Skill proposal:
+admin-guard-regression"** and **PR #2 "Prune redundant skill:
+authz-hardening"**, both open DRAFTs. Remaining: `eve link`+`eve deploy`
+needs Vercel auth (no token/link present — user action, browser sign-in).
 
 **Step 4 — 3-pane Control Room UI: ⬜ pending Step 1–3.**
 
@@ -364,3 +372,6 @@ pnpm exec eve eval --strict
 | 2026-12-10 | Phase 5 ✅ (deterministic): dynamic-skill ablation seam, skill-ablation lib, prune-skills handler, prune_skill_pr, distillation-prune eval written; verify-prune 21/21 + verify-skills 26/26 PASS, `tsc`+`eve build` green, sample prune-list.json written | Phase 6: hardening — full gate, end-to-end demo, README (live evals still need AI_GATEWAY_API_KEY) |
 | 2026-12-10 | Phase 6 ✅: demo.ts + README written; full gate — verify×4 + demo + tsc + eve build green, `eve eval --strict` runs 11 cases (exit 1 creds-only); deploy documented, not run (no Vercel link) | **Project complete (deterministic scope).** Next owner actions: set AI_GATEWAY_API_KEY → live evals; eve link → deploy |
 | 2026-12-10 | Phase 7 reopened after review: Step 1 live blocked on Gateway `customer_verification_required` (403, account must add card); Step 2 leaks closed (env-gated skill-off, behavioral probe proven exit0/1, real model/token/latency metrics) — all verify scripts + demo + tsc + eve build green | Await decisions: Gateway billing vs direct provider key; GitHub PR path; UI approach (Step 3–4) |
+| 2026-12-10 | Live model = direct Meta `meta/muse-ember-1.1` (`api.meta.ai/v1`, `@ai-sdk/openai`); Gateway abandoned after 403 | User decision: "meta model key, muse ember latest release". Checkpoint swap point moved to `lib/model-config.ts` |
+| 2026-12-10 | GitHub PRs via fetch-only REST in steps (`lib/github-pr.ts`), demo repo `0dvsh0/verified-evolution-loop-demo` created via gh; PR #2 prune + #3 skill live | User chose REST+gh over remote mount; PAT from `gh auth token` in shell env (never written to disk); `.env` gitignored before first commit |
+| 2026-12-10 | Phase 7 Steps 1–3 ✅ LIVE: evals 4/4 + 3/3 + 12/12 pass^3, real draft PRs #2/#3; Step 4 UI (Vite+React Control Room, user-chosen) + eve deploy (needs Vercel sign-in) remain | Build Control Room UI next; user runs eve link for deploy |
