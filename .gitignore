@@ -11,3 +11,7 @@ exports/draft-prs/
 exports/prune-list.json
 exports/audit-trail.jsonl
 *.log
+
+.vercel
+.env*
+!.env.example

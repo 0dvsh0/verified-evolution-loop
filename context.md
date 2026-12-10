@@ -316,11 +316,20 @@ checkpoint switch 1.1→1.0 benign applied (server metrics model=1.0);
 Datasets/Skills/PRs tabs render live API data. Screenshots captured.
 Known flake: continual-learning passed 3/3 twice live, failed 1 gate once
 (model skill-discovery variance) — treat as pass-rate, not deterministic.
-**Deploy: ⛔ user-auth-blocked.** `eve deploy` → "not linked… run eve link";
-`eve deploy --project … --yes` → `vercel link` exit 1 (no Vercel auth in this
-environment). One-time user action: `pnpm exec eve link` (browser sign-in),
-then `pnpm exec eve deploy` (eveVite generates the agent service; SPA output
-via plugin). Set META_MODEL_API_KEY (+ GITHUB_* for PRs) in Vercel env on deploy.
+**Deploy: ✅ LIVE 2026-12-10 — https://verified-evolution-loop.vercel.app**
+User completed Vercel sign-in; project `verified-evolution-loop` linked.
+`eve deploy` CLI path failed twice on local install quirks (path-with-spaces
+lstat; npmmirror drops during its pre-deploy install), so deployment used
+Vercel CLI directly: `vercel.json` (install `pnpm install`, build
+`pnpm ui:build` → eveVite generates the agent service) + `vercel deploy
+--prod`. Env set in Vercel (production/preview/development):
+`META_MODEL_API_KEY`, `GITHUB_TOKEN`, `GITHUB_REPO`. Verified publicly:
+`/eve/v1/health` ok, UI loads with 0 console errors, model = 1.1 only
+(1.0 selector removed per owner), sandbox state reads real
+"deny-all (Vercel Sandbox)", Skills tab populated via build-time registry
+fallback (`lib/skills-registry.ts`; describe() excludes dynamic skills).
+Datasets show 0 on Vercel (exports/ is serverless-ephemeral — honest seam).
+**Finish line complete. Record the demo against the prod URL.**
 
 ## 7. Verification commands (every phase)
 
@@ -407,3 +416,4 @@ pnpm exec eve eval --strict
 | 2026-12-10 | Phase 7 Steps 1–3 ✅ LIVE: evals 4/4 + 3/3 + 12/12 pass^3, real draft PRs #2/#3; Step 4 UI (Vite+React Control Room, user-chosen) + eve deploy (needs Vercel sign-in) remain | Build Control Room UI next; user runs eve link for deploy |
 | 2026-12-10 | Phase 7 Step 4 ✅ Control Room UI built + browser-verified live (sabotage beat: skill loaded via search → behavioral hard-block → HITL card → Reject → rejected/confirmed_block; PR feed live). Deploy attempted twice, blocked on Vercel auth (`eve link` needed). Continual eval flake observed 1/4 runs | User: `pnpm exec eve link` → `pnpm exec eve deploy`. Then record demo |
 | 2026-12-10 | UI overhaul per spec: 3-col dashboard deleted; 240px rail + canvas shell, ⌘K New Run modal (no demo buttons), real-only fields (no fake strings), diff viewer w/ line numbers, /api/exports/* + /api/skills + /api/state (channel + Vite middleware), checkpoint selector verified server-side (metrics model=1.0 when selected), thin scrollbars, Inspect-JSON collapsed. Browser-verified all tabs + reject toast | Deploy (user auth) → record demo. **Finish line except deploy-sign-in complete** |
+| 2026-12-10 | Muse Ember 1.0 removed (owner): static 1.1 model, selector replaced by real model display; **deployed** https://verified-evolution-loop.vercel.app via Vercel CLI (eve deploy local-install quirks bypassed; vercel.json buildCommand=pnpm ui:build; env META/GITHUB set; skills registry fallback for deployed service) | **FINISH LINE COMPLETE.** Record demo on prod URL |
