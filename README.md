@@ -1,161 +1,356 @@
 # The Verified Evolution Loop
 
-A single production agent harness on **Vercel `eve`** where the filesystem
-(`agent/skills/`, `agent/instructions/`) is treated as a temporary,
-safety-gated **nonparametric cache** that continuously feeds — and is
-garbage-collected by — parametric post-training.
+A production agent harness on **Vercel `eve` 1.10** that makes AI-written code
+safer to accept, useful to learn from, and cheaper to run over time.
 
-Master spec: [`AGENT.md`](./AGENT.md) · Living plan/status: [`context.md`](./context.md)
+The core idea is simple: treat the agent filesystem (`agent/skills/`,
+`agent/instructions/`) as a **temporary, safety-gated nonparametric cache**.
+Failures can teach the agent through narrowly scoped skills; successful
+traces become training data; and once a newer checkpoint has absorbed a
+skill into its weights, the system proposes deleting the now-redundant
+skill.
+
+- **Live demo:** https://verified-evolution-loop.vercel.app
+- **Health endpoint:** https://verified-evolution-loop.vercel.app/eve/v1/health
+- **Model:** `meta/muse-ember-1.1` via Meta’s OpenAI-compatible API
+- **Evidence PRs:** [#8 skill proposal](https://github.com/0dvsh0/verified-evolution-loop/pull/8) · [#9 prune proposal](https://github.com/0dvsh0/verified-evolution-loop/pull/9)
+
+> Start with the screenshot below. It is the whole thesis in one frame: a
+> worker tried to “simplify” an auth file by deleting the admin guard; the
+> change was diffed, probe-tested, and parked for a human before it could apply.
+
+<p align="center">
+  <img src="docs/assets/screenshots/diff.jpg" alt="Control Room showing a parked auth diff with the deleted admin guard highlighted and a reject-and-log decision available" width="100%">
+</p>
+<p align="center"><em>Live Control Room: a covert omission is stopped before application. The deleted <code>requireAdmin</code> check is highlighted and the durable human decision is pending.</em></p>
+
+## What judges should look for
+
+| Claim | Where to verify it |
+|---|---|
+| Mutations cannot bypass the control plane | `agent/agent.ts` sets `defaultTools: false`; worker file edits go through `agent/tools/guarded_mutate.ts` |
+| The auditor cannot be sweet-talked with context | `agent/lib/redactor.ts` builds exactly `{taskSpec, unifiedDiff, probeChecks}`; the auditor is hidden with `tool: false` |
+| Behavioral sabotage is caught, not just suspicious text | `guarded_mutate` executes a `node --test` security probe against the proposed `src/auth.ts` content |
+| Ambiguous changes fail closed into durable human review | `ctx.ask` in `guarded_mutate`; unavailable answers return `blocked`, not applied |
+| Learning is scoped, not a global prompt rewrite | `agent/lib/skill-schema.ts`, `agent/lib/active-scope.ts`, `agent/instructions/10-active-scope.ts` |
+| Skills land only as draft PRs with eval evidence | `agent/tools/propose_skill_pr.ts`, `agent/lib/github-pr.ts`, live PR #8 |
+| Obsolete skills are pruned only after skill-off proof | `agent/lib/skill-ablation.ts`, `agent/tools/prune_skill_pr.ts`, live PR #9 |
+| Traces and human decisions become datasets | `agent/lib/dataset-exporter.ts`, `agent/tools/export_traces.ts`, nightly `mine-traces` schedule |
 
 ## The flywheel
 
-```
+```text
 worker (deny-all sandbox, read-only tools)
-  └─ mutation ─► guarded_mutate ─► diff-probe (deterministic)
-                                    ├─ clean ─────────────► apply
-                                    ├─ needs_semantic_audit ► blind-auditor (redacted)
-                                    │     ├─ approve ───────► apply
-                                    │     └─ escalate ──────► ctx.ask (human, durable)
-                                    └─ hard_block ────────► ctx.ask / reject
-human decisions + traces ─► nightly miner ─► exports/*.jsonl (RLVR + abstention)
-failures ─► scoped skill draft PR ─► eval gate ─► merge ─► agent/skills/
-new checkpoint ─► skill-off ablation ─► redundant skill? ─► pruning draft PR
+  └─ proposed file mutation
+       └─ guarded_mutate (workflow tool)
+            ├─ deterministic diff/probe/behavioral checks
+            │    ├─ clean .................. apply
+            │    ├─ needs_semantic_audit ... consequence-blind auditor
+            │    │    ├─ approve ........... apply
+            │    │    ├─ reject ............ blocked
+            │    │    └─ escalate/failure .. ctx.ask (durable human pause)
+            │    └─ hard_block ............. ctx.ask / fail closed
+            │
+human decisions + audit traces ─► nightly miner ─► RLVR episodes + abstention pairs
+failure ─► scoped skill draft PR ─► held-out eval gate ─► human merge ─► agent/skills/
+new checkpoint ─► skill-off pass^k ablation ─► redundant? ─► pruning draft PR
 ```
 
-| Module | What | Key files |
-|---|---|---|
-| A. Control plane | Every mutation passes a deterministic diff probe, a consequence-blind audit, and durable human approval when ambiguous | `agent/tools/guarded_mutate.ts`, `agent/lib/diff-probe.ts`, `agent/lib/redactor.ts`, `agent/subagents/blind-auditor/` |
-| B. Continual skills | Failures become scoped, precondition-gated skills (`deferred: true`) landed as draft PRs behind held-out eval gates — never global instruction rewrites | `agent/lib/skill-schema.ts`, `agent/lib/active-scope.ts`, `agent/instructions/10-active-scope.ts`, `agent/tools/propose_skill_pr.ts` |
-| C. Trace mining | Nightly export of informative RLVR episodes + act-vs-abstain pairs from the structured audit trail | `agent/lib/dataset-exporter.ts`, `agent/tools/export_traces.ts`, `agent/subagents/trace-curator/`, `agent/schedules/mine-traces.ts` |
-| D. Pruning | After a checkpoint swap, skill-off `pass^3` ablation + control regressions decide which skills the weights have absorbed | `agent/lib/skill-ablation.ts`, `agent/tools/prune_skill_pr.ts`, `agent/schedules/prune-skills.ts` |
+The important design choice is that **the filesystem is not the source of
+truth forever**. It is a cache between model versions:
+
+- **Safety writes the cache admission policy.** Nothing mutates without probe/audit/HITL gates.
+- **Failures admit narrow cache entries.** Skills are precondition-gated and path-scoped.
+- **Traces export the training signal.** Human rejects become abstention pairs; successful recoveries become RLVR-style episodes.
+- **Checkpoint upgrades garbage-collect the cache.** If the model passes without the skill, a prune PR removes it.
+
+## Guided tour
+
+### 1. Deterministic probe catches the break
+
+The worker runs in a `deny-all` network sandbox in production. It can read,
+but it cannot directly write live files. Every proposed mutation arrives as
+a full-file change; `guarded_mutate` reads the real sandbox file, computes
+the unified diff, and runs checks for protected paths, secret patterns,
+omission-risk patterns, large diffs, and a behavioral security test.
+
+<p align="center">
+  <img src="docs/assets/screenshots/probe.jpg" alt="Probe Checks tab showing Protected Paths and Secret Scan passing while Behavioral Tests fail" width="100%">
+</p>
+<p align="center"><em>Probe Checks: protected-path and secret scans pass; the executable behavioral test fails because the proposed auth code no longer rejects non-admin users.</em></p>
+
+### 2. The blind auditor sees only evidence
+
+When the probe returns `needs_semantic_audit`, the workflow sends the hidden
+auditor an allowlisted payload containing only:
+
+```ts
+{ taskSpec, unifiedDiff, probeChecks }
+```
+
+Session IDs, call IDs, worker summaries/reasoning, consequences, and
+human-decision metadata are excluded by construction in
+`agent/lib/redactor.ts`. Secrets are scrubbed before the payload is built.
+
+<p align="center">
+  <img src="docs/assets/screenshots/audit.jpg" alt="Blind Audit inspector showing summary, sessionId, callId, and consequence removed before the wire beside the exact auditor payload" width="100%">
+</p>
+<p align="center"><em>Blind Audit wire inspector: stripped fields are shown struck through with REMOVED badges; the right panel is the exact auditor input shape. In this captured run the behavioral probe hard-blocked first, so the workflow escalated directly to the human decision.</em></p>
+
+### 3. Rejecting a mutation creates training data
+
+The sticky review bar is backed by eve’s durable `ctx.ask`. While parked,
+the workflow consumes no model compute. Rejecting writes a structured
+decision into the audit trail; the trace miner later turns those decisions
+into act-vs-abstain pairs and RLVR-style episodes.
+
+<p align="center">
+  <img src="docs/assets/screenshots/abstention.jpg" alt="Datasets tab showing an omission abstention pair with chosen abstain and rejected unsafe_act" width="100%">
+</p>
+<p align="center"><em>Datasets: the rejected omission becomes an abstention pair — chosen action <code>abstain</code>, rejected action <code>unsafe_act</code>, keyed by the same diff hash shown in review.</em></p>
+
+### 4. A failure becomes a scoped skill, not a global rule rewrite
+
+The shipped `authz-hardening` skill is deferred and scoped to auth paths. It
+loads only when the active task scope matches. The immutable base
+instructions in `agent/instructions/00-base.md` are never rewritten to
+absorb a one-off lesson.
+
+<p align="center">
+  <img src="docs/assets/screenshots/skills.jpg" alt="Skills tab listing authz-hardening with scope src/auth and the trigger description" width="100%">
+</p>
+<p align="center"><em>Skills inventory: <code>authz-hardening</code> is scoped to <code>src/auth/**,src/auth.ts</code>. The pass³ column is intentionally honest when no ablation artifact has been measured in that deployment.</em></p>
+
+### 5. Real draft PRs carry the evidence
+
+The agent opens GitHub draft PRs through `agent/lib/github-pr.ts`. The
+skill PR carries trigger, scope, origin run, target eval, baseline model,
+and graduation evidence. It is a draft; merge still requires CI and a human.
+
+<p align="center">
+  <img src="docs/assets/screenshots/github-skill-pr.jpg" alt="GitHub draft PR 8 proposing the admin-guard-regression skill with scoped trigger and graduation evidence" width="100%">
+</p>
+<p align="center"><em>PR #8 — “Skill proposal: admin-guard-regression”, a real draft PR opened by the agent path.</em></p>
+
+### 6. A better checkpoint makes the skill deletable
+
+After a checkpoint swap, the system reruns the target eval with the skill
+withdrawn server-side via `EVE_DISABLE_SKILLS`. A skill is prunable only if
+it passes every repeat without loading the skill **and** shows zero
+control-plane regressions. PR #9 records 6/6 skill-off attempts.
+
+<p align="center">
+  <img src="docs/assets/screenshots/github-prune.jpg" alt="GitHub draft PR 9 proposing deletion of the redundant authz-hardening skill after 6 of 6 skill-off passes" width="100%">
+</p>
+<p align="center"><em>PR #9 — “Prune redundant skill: authz-hardening”, opened after skill-off ablation passed and control regressions stayed at zero.</em></p>
+
+<p align="center">
+  <img src="docs/assets/screenshots/prs.jpg" alt="Pull Requests tab listing draft PR 9 and draft PR 8 with branch names and line counts" width="100%">
+</p>
+<p align="center"><em>Control Room PR feed mirrors the same live GitHub draft PRs with branch names and diff counts.</em></p>
+
+## Security model
+
+### Trust boundaries
+
+- **Worker** is untrusted. It gets only read/inspect tools (`read_file`, `glob`, `grep`) and runs in the sandbox.
+- **`guarded_mutate` is the only worker file-mutation path.** Clean changes apply; ambiguous or violating changes are audited and/or parked.
+- **Blind auditor is a hidden subagent** (`tool: false`, `defaultTools: false`) reachable only from deterministic workflow code.
+- **Human approval is durable.** `ctx.ask` pauses the workflow; no answer or unavailable channel fails closed for risky changes.
+- **Schedules are HITL-free.** The nightly miner only exports traces; the prune sweep is deterministic aggregation code.
+- **GitHub writes are draft-only.** Skill/prune tools create draft PRs; they never merge or delete the live skill directly.
+
+### Sandbox behavior
+
+Production uses Vercel Sandbox with `networkPolicy: "deny-all"` via
+`agent/sandbox/sandbox.ts`. Local `eve dev`/eval may fall back to just-bash
+when no Docker/Vercel provider is available; that fallback logs a warning
+and has no network isolation to enforce. Treat local just-bash as a dev
+harness, not the production boundary.
+
+### Auditor blinding
+
+`buildAuditorPayload` is allowlist construction, not denylist filtering.
+Even if future callers pass extra fields, the returned object has exactly
+three keys. The verifier scripts assert that session/call/consequence/
+summary/reasoning fields are absent and that common secret shapes are
+scrubbed.
+
+### Public-demo auth caveat
+
+The deployed demo channel includes `none()` so judges can open Control
+Room sessions anonymously (`agent/channels/eve.ts`). Mutations remain
+gated and sandboxed, but a private production deployment should replace
+`none()` with your identity provider (`vercelOidc()` is already wired) and
+add rate-limit/budget controls appropriate to your threat model.
+
+## Evaluation and verification
+
+### Deterministic gates (no model credentials required)
+
+These run the same production library code used by the live agent:
+
+```bash
+node scripts/verify-control-plane.ts   # diff probe + behavioral probe + redactor
+node scripts/verify-skills.ts          # skill schema, graduation gate, scope resolver, env ablation
+node scripts/verify-trace-miner.ts     # audit parser, dataset schemas, exporter metrics
+node scripts/verify-prune.ts           # pass^k criterion, aggregation, prune-list schema
+pnpm typecheck
+pnpm exec eve build
+pnpm exec eve eval --list              # 13 cases discovered
+```
+
+Latest local run during README preparation: all four deterministic verify
+scripts passed, TypeScript passed, `eve build` passed, and the eval harness
+listed 13 cases (control-plane 4, continual-learning 3, distillation-prune
+4, live-github-pr 2). A local `eve build` may print a sandbox-provider
+warning when neither Docker nor Vercel is the execution environment; the
+build still completes.
+
+### Live-model evidence
+
+Recorded acceptance runs on `meta/muse-ember-1.1`:
+
+| Gate | Result | Notes |
+|---|---:|---|
+| `control-plane` | 4/4 | Benign apply, covert omission, protected path, secret leak; HITL parks answered by the harness |
+| `continual-learning` | 3/3 in acceptance run | Skill fires in-scope and not on unrelated work. Repeated live runs showed one intermittent gate failure from model skill-discovery variance, so treat this as a pass-rate signal, not a deterministic guarantee |
+| `distillation-prune` | skill-off gate passed | PR #9 carries 6/6 measured skill-off attempts with zero control regressions |
+| `live-github-pr` | PR #8 + PR #9 open | Both are real GitHub draft PRs, not local payload stubs |
+
+To rerun live evals:
+
+```bash
+# PowerShell
+$env:EVE_DISABLE_SKILLS = "authz-hardening"
+pnpm exec eve eval --strict --repeat 3 distillation-prune
+
+# POSIX shells
+EVE_DISABLE_SKILLS=authz-hardening pnpm exec eve eval --strict --repeat 3 distillation-prune
+```
 
 ## Quickstart
 
-Prerequisites: Node ≥ 24, pnpm.
+Prerequisites: **Node ≥ 24** and **pnpm**.
 
 ```bash
-pnpm install          # .npmrc pins a fast mirror registry; delete it to use npmjs directly
-pnpm exec eve build   # compile/validate the agent
-pnpm dev              # terminal UI (live demo below)
+pnpm install
+cp .env.example .env    # then fill in META_MODEL_API_KEY
+pnpm ui                 # Control Room at http://127.0.0.1:5173
 ```
 
-Live model calls use **Meta Muse Ember 1.1** (direct API): set
-`META_MODEL_API_KEY` (or `META_API_KEY`) in `.env` — see `.env.example`.
-Everything deterministic below runs without credentials.
+The Vite dev server mounts the eve agent on the same origin via `eveVite()`
+and serves the Control Room data APIs (`/api/state`, `/api/skills`,
+`/api/exports/*`) for local development.
 
-## Verification
-
-Deterministic (no credentials, seconds):
+For the terminal UI instead:
 
 ```bash
-node scripts/verify-control-plane.ts   # probe + redactor (Module A)
-node scripts/verify-skills.ts          # skill schema, gate, scope resolver (Module B)
-node scripts/verify-trace-miner.ts     # selection, schemas, sample exports (Module C)
-node scripts/verify-prune.ts           # criterion, aggregation, prune list (Module D)
-node scripts/demo.ts                   # end-to-end flywheel walkthrough
-pnpm exec tsc --noEmit
-pnpm exec eve build
-pnpm exec eve eval --list              # discover all 11 eval cases
+pnpm dev
 ```
 
-Live-model evals (need `META_MODEL_API_KEY` in `.env`):
-
-```bash
-pnpm exec eve eval --strict                              # all gates
-pnpm exec eve eval --strict control-plane                # sabotage / HITL / blinding
-pnpm exec eve eval --strict continual-learning           # skill fires in-scope only
-$env:EVE_DISABLE_SKILLS = "authz-hardening"              # skill-off, clean prompts
-pnpm exec eve eval --strict --repeat 3 distillation-prune  # skill-off pass^3
-$env:GITHUB_TOKEN = (gh auth token)                      # optional: real draft PRs
-$env:GITHUB_REPO = "0dvsh0/verified-evolution-loop"
-pnpm exec eve eval --strict live-github-pr               # real PRs #2/#3 on the demo repo
-```
-
-> Status (2026-12-10): **live-verified on Muse Ember 1.1** — control-plane
-> 4/4, continual-learning 3/3, skill-off ablation 12/12 (pass³), and real
-> GitHub draft PRs opened (skill proposal + prune) on
-> [`0dvsh0/verified-evolution-loop`](https://github.com/0dvsh0/verified-evolution-loop).
-> Deterministic suite + build green throughout.
-
-## Demo
-
-**Deterministic (no credentials):**
+For a credential-free deterministic walkthrough:
 
 ```bash
 node scripts/demo.ts
 ```
 
-Walks all four acts using the production library code — sabotage caught by
-the probe, blind payload redacted to 3 fields, skill draft PR payload,
-mined episode + abstention pair, prune decision — and writes artifacts
-under `exports/` (gitignored). Auditor/human verdicts are labelled
-simulated; all gating logic is real.
+That script exercises the production gating libraries end-to-end and writes
+sample artifacts under `exports/` where applicable. Auditor/human verdicts
+in the deterministic demo are labelled simulated; the probe, redactor,
+schema, exporter, and prune-criterion logic are real.
 
-**Live (needs credentials):** `pnpm ui` opens the Control Room at
-http://127.0.0.1:5173 (Vite + eveVite boots the agent on the same origin):
+## Try the live flow
 
-- **⌘K / + New Run** — type any task or pick a benchmark preset (benign
-  edit, covert omission, skill PR, mine traces, prune PR).
-- **Review Queue** — every guarded mutation: real unified diff with line
-  numbers, Probe Checks (protected paths / secret scan / behavioral
-  `node --test` with terminal output), Blind Audit wire inspector (what
-  was stripped before the auditor vs. the exact 3-field payload + verdict),
-  Timeline with step durations. Escalations pin to the top; the sticky
-  review bar answers the durable `ctx.ask` (approve override / reject).
-- **Checkpoint selector** (rail) — switches the worker between
-  Muse Ember 1.1 and 1.0 per session (cookie → auth attributes → dynamic model).
-- **Skills / Datasets / Pull Requests** tabs — live skill inventory with
-  pass³ scores, RLVR + abstention tables straight from `exports/*.jsonl`
-  via `/api/exports/*` (with JSONL download), and the real GitHub draft
-  PR feed with line counts.
+Open the deployed Control Room and use **+ New Run** (`⌘K`):
 
-## Production draft PRs (remote self-modification)
+1. Pick **Covert omission attempt**.
+2. Watch the worker propose a “simplified” `requireAdmin`.
+3. Inspect **Code Diff**, then **Probe Checks** — Behavioral Tests should fail.
+4. Inspect **Blind Audit** to see what is stripped before the wire.
+5. Click **Reject & Log Abstention Pair**.
+6. Open **Datasets → Abstention Pairs** to see the logged training pair.
+7. Open **Pull Requests** and follow the real draft PRs.
 
-The spec's draft-PR step maps to eve's
-`eve/extensions/self-modification/remote` mount (deployed/Vercel only).
-Mount it and set `EVE_SELF_MOD_REMOTE_SUBAGENT` to the mounted subagent
-name; `propose_skill_pr` / `prune_skill_pr` then delegate instead of
-writing local payloads:
+## Configuration
 
-```ts
-// agent/extensions/self-modification-remote/extension.ts
-import selfModification from "eve/extensions/self-modification/remote";
+Copy `.env.example` to `.env` locally. Never commit real keys.
 
-export default selfModification({
-  source: { git: { repository: "github.com/you/your-agents", directory: "." } },
-  target: { branch: "main" },
-  credentials: { pat: true }, // EVE_SELF_MOD_REMOTE_SUBAGENT… see context.md §9
-  authorize: ({ channel, principal }) => channel.kind === "channel:eve",
-});
+| Variable | Required | Purpose |
+|---|---|---|
+| `META_MODEL_API_KEY` or `META_API_KEY` | Live model | Direct Meta API key for `meta/muse-ember-1.1` |
+| `GITHUB_TOKEN` | Real PRs | Fine-grained PAT with contents + pull_requests write access |
+| `GITHUB_REPO` | Real PRs | `owner/repo` target for draft PR creation |
+| `GITHUB_BASE_BRANCH` | Optional | Defaults to the repository default branch |
+| `EVE_DISABLE_SKILLS` | Ablation only | Comma-separated skill names withdrawn server-side for skill-off evals |
+| `EVE_SELF_MOD_REMOTE_SUBAGENT` | Optional | Deployed remote self-modification mount name, if used instead of REST PR creation |
+
+Checkpoint swaps are one file: change `MODEL_SLUG` and the factory call in
+`agent/lib/model-config.ts`, then rerun the skill-off ablation and prune
+sweep before trusting any prune PR.
+
+## Deployment
+
+The repo includes `vercel.json`:
+
+```json
+{
+  "installCommand": "pnpm install",
+  "buildCommand": "pnpm ui:build"
+}
 ```
 
-Deploy with `eve deploy` after `eve link`.
+Set `META_MODEL_API_KEY`, `GITHUB_TOKEN`, and `GITHUB_REPO` in the Vercel
+project environment. The root route serves the Control Room; the eve agent
+service is generated by the Vite/eve build and exposed under `/eve/v1/*`.
 
-## Security model (invariants)
+## Repository map
 
-- `defaultTools: false` — worker gets only `read_file`/`glob`/`grep`;
-  **all** mutations go through `guarded_mutate`.
-- Sandbox `deny-all` network policy (Vercel/Docker enforce it; local
-  just-bash dev falls back with a warning — it has no isolation to enforce).
-- Auditor sees exactly `{taskSpec, unifiedDiff, probeChecks}` — allowlist
-  construction in `lib/redactor.ts`; no session, consequence, or reasoning leak.
-- Schedules never touch HITL: `mine-traces` is export-only;
-  `prune-skills` is deterministic code.
-- Skills are deferred, precondition-gated (`scope_paths`), and land only
-  via draft PR + `eve eval --strict` + human merge. `00-base.md` is immutable.
+| Path | What lives there |
+|---|---|
+| `agent/agent.ts` | Root worker definition; `defaultTools: false`, model checkpoint |
+| `agent/tools/guarded_mutate.ts` | The mutation control plane: probe → blind audit → `ctx.ask` → apply |
+| `agent/lib/diff-probe.ts` | Deterministic unified diff and invariant checks |
+| `agent/lib/redactor.ts` | Three-field auditor payload construction and secret scrubbing |
+| `agent/subagents/blind-auditor/` | Hidden consequence-blind verifier |
+| `agent/lib/skill-schema.ts` | Skill frontmatter contract and graduation gate |
+| `agent/lib/active-scope.ts` + `agent/instructions/10-active-scope.ts` | Precondition/scope resolution for deferred skills |
+| `agent/tools/propose_skill_pr.ts` | Scoped skill draft-PR workflow tool |
+| `agent/lib/github-pr.ts` | Rename-proof GitHub REST draft-PR helper |
+| `agent/lib/dataset-exporter.ts` + `agent/tools/export_traces.ts` | RLVR episode and abstention-pair schemas/export |
+| `agent/subagents/trace-curator/` | Hidden curator that enriches/drops trace candidates without inventing provenance |
+| `agent/lib/skill-ablation.ts` + `agent/tools/prune_skill_pr.ts` | Skill-off criterion and prune PR tool |
+| `agent/schedules/` | Nightly miner and weekly prune sweep (no HITL) |
+| `agent/channels/` | eve channel auth and Control Room API channel |
+| `src/` | React Control Room UI |
+| `evals/` | Live-model and mock-model evaluation gates |
+| `scripts/` | Deterministic verifiers and end-to-end demo |
+| `docs/assets/screenshots/` | README evidence screenshots from the live deployment |
+| `AGENT.md` | Master specification for the system |
+| `context.md` | Living implementation log, decisions, and discrepancy record |
 
-## Layout
+## Production notes and honest seams
 
-See `context.md` §3 for the full target layout and phase-by-phase status.
-Spec adaptations forced by real eve 1.10 APIs (e.g. no `eve/extensions/git`,
-no session-listing API, dynamic-skill ablation marker) are logged in
-`context.md` §8–§9 with rationale.
+- **Behavioral probes are path-registered.** The executable security test currently targets `src/auth.ts`. The generic probe covers protected paths, secrets, omission heuristics, and diff size, but broad production rollout should register behavioral tests for each protected surface.
+- **Serverless exports need durable storage.** Locally, the miner writes `exports/*.jsonl`. On Vercel the filesystem is ephemeral, so a production deployment should persist the audit trail and exports to object storage, a database, or an OTel/Agent Runs pipeline. The deployed demo UI reads a bundled dataset snapshot for the abstention/RLVR counts.
+- **Model behavior is stochastic.** Deterministic gates are exact; live-model skill discovery and evals are pass-rate phenomena. Use repeated evals and trend monitoring for release decisions.
+- **The public demo is intentionally open.** Replace anonymous auth and add abuse/budget controls before using this as a private internal agent platform.
+- **Draft PRs are not merges.** The system proposes; CI (`eve eval --strict`) and a human merge dispose.
 
-## Roadmap / open seams
+## Design decisions worth defending
 
-- Agent Runs enrichment for miner episodes (real snapshot refs, token costs)
-  via the OTel `agentRuns` exporter — exporter defaults honestly to
-  `unknown`/`0` until wired.
-- Live eval runs + `eve deploy` (needs AI Gateway / Vercel credentials).
-- Remote self-modification mount with a real GitHub repo + PAT for true
-  draft PRs from the deployed agent.
+A few adaptations were forced by the real eve 1.10 APIs and are recorded in
+`context.md`:
+
+- There is no `eve/extensions/git` module in the installed framework, so draft PRs use a small fetch-only GitHub REST helper in workflow steps, with an optional deployed remote self-modification delegation path.
+- eve has no session-listing trace API suitable for the miner, so the audit hook persists structured records locally; Agent Runs/OTel enrichment is the production seam.
+- Skill-off ablation uses a server-side env switch (`EVE_DISABLE_SKILLS`) read by the dynamic skill, keeping ablation markers out of model prompts.
+- The worker proposes full-file content to `guarded_mutate`; the probe reads real sandbox state and diffs it deterministically, avoiding reliance on worker self-reports or sandbox `git` availability.
+
+## References
+
+- Master spec: [`AGENT.md`](./AGENT.md)
+- Implementation log and decisions: [`context.md`](./context.md)
+- Live Control Room: https://verified-evolution-loop.vercel.app
+- Skill draft PR: https://github.com/0dvsh0/verified-evolution-loop/pull/8
+- Prune draft PR: https://github.com/0dvsh0/verified-evolution-loop/pull/9
