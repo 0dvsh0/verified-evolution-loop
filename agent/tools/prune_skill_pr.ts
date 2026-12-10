@@ -1,5 +1,6 @@
 import { defineWorkflowTool } from "eve/tools";
 import { z } from "zod";
+import { draftBranchName } from "../lib/github-pr";
 import {
   estimateTokenSavings,
   evaluatePruneCriterion,
@@ -13,9 +14,48 @@ import {
 // (EVE_SELF_MOD_REMOTE_SUBAGENT), else a local payload under
 // exports/draft-prs/<name>-prune/. This tool never deletes files itself.
 
-async function readRemoteConfigStep(): Promise<{ remoteSubagent: string }> {
+async function readIntegrationsStep(): Promise<{
+  remoteSubagent: string;
+  githubToken: string;
+  githubRepo: string;
+  githubBaseBranch: string;
+}> {
   "use step";
-  return { remoteSubagent: process.env.EVE_SELF_MOD_REMOTE_SUBAGENT ?? "" };
+  return {
+    remoteSubagent: process.env.EVE_SELF_MOD_REMOTE_SUBAGENT ?? "",
+    githubToken: process.env.GITHUB_TOKEN ?? "",
+    githubRepo: process.env.GITHUB_REPO ?? "",
+    githubBaseBranch: process.env.GITHUB_BASE_BRANCH ?? "",
+  };
+}
+
+async function createGithubDraftStep(args: {
+  token: string;
+  slug: string;
+  baseBranch: string;
+  branch: string;
+  title: string;
+  body: string;
+  deletes: string[];
+}): Promise<{ pr: { number: number; url: string; branch: string } | null; error: string | null }> {
+  "use step";
+  try {
+    const { createDraftPr, parseRepoSlug } = await import("../lib/github-pr");
+    const { owner, repo } = parseRepoSlug(args.slug);
+    const pr = await createDraftPr({
+      token: args.token,
+      owner,
+      repo,
+      ...(args.baseBranch ? { baseBranch: args.baseBranch } : {}),
+      branch: args.branch,
+      title: args.title,
+      body: args.body,
+      deletes: args.deletes,
+    });
+    return { pr, error: null };
+  } catch (error) {
+    return { pr: null, error: error instanceof Error ? error.message : String(error) };
+  }
 }
 
 async function readSkillSizeStep(name: string): Promise<{ bytes: number }> {
@@ -118,7 +158,37 @@ export default defineWorkflowTool({
       tokensSaved,
     });
 
-    const { remoteSubagent } = await readRemoteConfigStep();
+    const integrations = await readIntegrationsStep();
+
+    if (integrations.githubToken && integrations.githubRepo) {
+      const created = await createGithubDraftStep({
+        token: integrations.githubToken,
+        slug: integrations.githubRepo,
+        baseBranch: integrations.githubBaseBranch,
+        branch: draftBranchName("prune", input.skillName),
+        title: `Prune redundant skill: ${input.skillName}`,
+        body: prBody,
+        deletes: [
+          `agent/skills/${input.skillName}.ts`,
+          `agent/skills/${input.skillName}/SKILL.md`,
+          `agent/skills/${input.skillName}.md`,
+        ],
+      });
+      if (created.pr) {
+        return {
+          outcome: "draft_pr_opened",
+          via: "github_rest",
+          prUrl: created.pr.url,
+          prNumber: created.pr.number,
+          branch: created.pr.branch,
+          skill_off_pass_all: true,
+          tokensSaved,
+          prBody,
+        };
+      }
+    }
+
+    const { remoteSubagent } = integrations;
     if (remoteSubagent) {
       try {
         const response = await ctx.agent(remoteSubagent).send(
