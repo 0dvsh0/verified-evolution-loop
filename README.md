@@ -347,6 +347,10 @@ A few adaptations were forced by the real eve 1.10 APIs and are recorded in
 - Skill-off ablation uses a server-side env switch (`EVE_DISABLE_SKILLS`) read by the dynamic skill, keeping ablation markers out of model prompts.
 - The worker proposes full-file content to `guarded_mutate`; the probe reads real sandbox state and diffs it deterministically, avoiding reliance on worker self-reports or sandbox `git` availability.
 
+## License
+
+MIT — see [`LICENSE`](./LICENSE).
+
 ## References
 
 - Master spec: [`AGENT.md`](./AGENT.md)
