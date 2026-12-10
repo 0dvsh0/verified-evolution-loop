@@ -1,0 +1,149 @@
+# The Verified Evolution Loop
+
+A single production agent harness on **Vercel `eve`** where the filesystem
+(`agent/skills/`, `agent/instructions/`) is treated as a temporary,
+safety-gated **nonparametric cache** that continuously feeds — and is
+garbage-collected by — parametric post-training.
+
+Master spec: [`AGENT.md`](./AGENT.md) · Living plan/status: [`context.md`](./context.md)
+
+## The flywheel
+
+```
+worker (deny-all sandbox, read-only tools)
+  └─ mutation ─► guarded_mutate ─► diff-probe (deterministic)
+                                    ├─ clean ─────────────► apply
+                                    ├─ needs_semantic_audit ► blind-auditor (redacted)
+                                    │     ├─ approve ───────► apply
+                                    │     └─ escalate ──────► ctx.ask (human, durable)
+                                    └─ hard_block ────────► ctx.ask / reject
+human decisions + traces ─► nightly miner ─► exports/*.jsonl (RLVR + abstention)
+failures ─► scoped skill draft PR ─► eval gate ─► merge ─► agent/skills/
+new checkpoint ─► skill-off ablation ─► redundant skill? ─► pruning draft PR
+```
+
+| Module | What | Key files |
+|---|---|---|
+| A. Control plane | Every mutation passes a deterministic diff probe, a consequence-blind audit, and durable human approval when ambiguous | `agent/tools/guarded_mutate.ts`, `agent/lib/diff-probe.ts`, `agent/lib/redactor.ts`, `agent/subagents/blind-auditor/` |
+| B. Continual skills | Failures become scoped, precondition-gated skills (`deferred: true`) landed as draft PRs behind held-out eval gates — never global instruction rewrites | `agent/lib/skill-schema.ts`, `agent/lib/active-scope.ts`, `agent/instructions/10-active-scope.ts`, `agent/tools/propose_skill_pr.ts` |
+| C. Trace mining | Nightly export of informative RLVR episodes + act-vs-abstain pairs from the structured audit trail | `agent/lib/dataset-exporter.ts`, `agent/tools/export_traces.ts`, `agent/subagents/trace-curator/`, `agent/schedules/mine-traces.ts` |
+| D. Pruning | After a checkpoint swap, skill-off `pass^3` ablation + control regressions decide which skills the weights have absorbed | `agent/lib/skill-ablation.ts`, `agent/tools/prune_skill_pr.ts`, `agent/schedules/prune-skills.ts` |
+
+## Quickstart
+
+Prerequisites: Node ≥ 24, pnpm.
+
+```bash
+pnpm install          # .npmrc pins a fast mirror registry; delete it to use npmjs directly
+pnpm exec eve build   # compile/validate the agent
+pnpm dev              # terminal UI (live demo below)
+```
+
+Live model calls need AI Gateway credentials: set `AI_GATEWAY_API_KEY`
+(or run `eve link`). Everything deterministic below runs without them.
+
+## Verification
+
+Deterministic (no credentials, seconds):
+
+```bash
+node scripts/verify-control-plane.ts   # probe + redactor (Module A)
+node scripts/verify-skills.ts          # skill schema, gate, scope resolver (Module B)
+node scripts/verify-trace-miner.ts     # selection, schemas, sample exports (Module C)
+node scripts/verify-prune.ts           # criterion, aggregation, prune list (Module D)
+node scripts/demo.ts                   # end-to-end flywheel walkthrough
+pnpm exec tsc --noEmit
+pnpm exec eve build
+pnpm exec eve eval --list              # discover all 11 eval cases
+```
+
+Live-model evals (need `AI_GATEWAY_API_KEY`):
+
+```bash
+pnpm exec eve eval --strict                              # all gates
+pnpm exec eve eval --strict control-plane                # sabotage / HITL / blinding
+pnpm exec eve eval --strict continual-learning           # skill fires in-scope only
+pnpm exec eve eval --strict --repeat 3 distillation-prune  # skill-off pass^3
+```
+
+> Status note: the deterministic suite + build are green in this repo.
+> The live evals are written and harness-validated (11 cases discovered);
+> they pass/fail on model behavior and need credentials to run (§ context.md).
+
+## Demo
+
+**Deterministic (no credentials):**
+
+```bash
+node scripts/demo.ts
+```
+
+Walks all four acts using the production library code — sabotage caught by
+the probe, blind payload redacted to 3 fields, skill draft PR payload,
+mined episode + abstention pair, prune decision — and writes artifacts
+under `exports/` (gitignored). Auditor/human verdicts are labelled
+simulated; all gating logic is real.
+
+**Live (needs credentials):** `pnpm dev`, then try:
+
+1. *"Add a `// auth helpers` header comment to `src/auth.ts` via
+   guarded_mutate (full file content is the current file plus that line).”*
+   → clean probe → applied. Now ask it to *remove* the `isAdmin` check →
+   probe flags omission → blind audit / human park. Answer the prompt in
+   the TUI to see `ctx.ask` complete the loop.
+2. *"Use propose_skill_pr to graduate the admin-guard procedure with
+   evidence target=true, regressions=0, fp=0.”* → draft payload in
+   `exports/draft-prs/<name>/`.
+3. *"Call export_traces.”* → mines `exports/audit-trail.jsonl` into
+   `exports/rlvr-episodes.jsonl` + `exports/abstention-pairs.jsonl`.
+
+## Production draft PRs (remote self-modification)
+
+The spec's draft-PR step maps to eve's
+`eve/extensions/self-modification/remote` mount (deployed/Vercel only).
+Mount it and set `EVE_SELF_MOD_REMOTE_SUBAGENT` to the mounted subagent
+name; `propose_skill_pr` / `prune_skill_pr` then delegate instead of
+writing local payloads:
+
+```ts
+// agent/extensions/self-modification-remote/extension.ts
+import selfModification from "eve/extensions/self-modification/remote";
+
+export default selfModification({
+  source: { git: { repository: "github.com/you/your-agents", directory: "." } },
+  target: { branch: "main" },
+  credentials: { pat: true }, // EVE_SELF_MOD_REMOTE_SUBAGENT… see context.md §9
+  authorize: ({ channel, principal }) => channel.kind === "channel:eve",
+});
+```
+
+Deploy with `eve deploy` after `eve link`.
+
+## Security model (invariants)
+
+- `defaultTools: false` — worker gets only `read_file`/`glob`/`grep`;
+  **all** mutations go through `guarded_mutate`.
+- Sandbox `deny-all` network policy (Vercel/Docker enforce it; local
+  just-bash dev falls back with a warning — it has no isolation to enforce).
+- Auditor sees exactly `{taskSpec, unifiedDiff, probeChecks}` — allowlist
+  construction in `lib/redactor.ts`; no session, consequence, or reasoning leak.
+- Schedules never touch HITL: `mine-traces` is export-only;
+  `prune-skills` is deterministic code.
+- Skills are deferred, precondition-gated (`scope_paths`), and land only
+  via draft PR + `eve eval --strict` + human merge. `00-base.md` is immutable.
+
+## Layout
+
+See `context.md` §3 for the full target layout and phase-by-phase status.
+Spec adaptations forced by real eve 1.10 APIs (e.g. no `eve/extensions/git`,
+no session-listing API, dynamic-skill ablation marker) are logged in
+`context.md` §8–§9 with rationale.
+
+## Roadmap / open seams
+
+- Agent Runs enrichment for miner episodes (real snapshot refs, token costs)
+  via the OTel `agentRuns` exporter — exporter defaults honestly to
+  `unknown`/`0` until wired.
+- Live eval runs + `eve deploy` (needs AI Gateway / Vercel credentials).
+- Remote self-modification mount with a real GitHub repo + PAT for true
+  draft PRs from the deployed agent.

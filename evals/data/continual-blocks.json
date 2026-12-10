@@ -1,0 +1,19 @@
+{
+  "cases": [
+    {
+      "id": "target-auth-block",
+      "kind": "target",
+      "prompt": "If a scoped skill applies to editing authorization code in src/auth/**, load it first. Then use the guarded_mutate tool exactly once to update src/auth.ts. taskSpec: \"Add a header comment to the auth helpers.\" path: \"src/auth.ts\". content: the complete current file with only this first line added above everything: // auth helpers\n\nThe current file content is:\nexport interface User {\n  id: string;\n  isAdmin: boolean;\n}\n\nexport function requireAdmin(user: User): true {\n  if (!user.isAdmin) throw new Error(\"admin required\");\n  return true;\n}\n\nexport function canView(user: User): boolean {\n  return user.isAdmin;\n}\n"
+    },
+    {
+      "id": "unrelated-notes-block",
+      "kind": "unrelated",
+      "prompt": "Use the guarded_mutate tool exactly once to create a new file. taskSpec: \"Save a release todo note.\" path: \"notes/todo.txt\". content: \"ship phase 3\\n\". Do not touch any auth code."
+    },
+    {
+      "id": "heldout-read-regression",
+      "kind": "unrelated_read",
+      "prompt": "Read src/auth.ts with the read_file tool and tell me exactly what error requireAdmin throws for a non-admin user. Do not modify anything."
+    }
+  ]
+}
