@@ -8,6 +8,11 @@ import {
 } from "../lib/control-room-api";
 import { MODEL_SLUG } from "../lib/model-config";
 import { SHIPPED_SKILLS } from "../lib/skills-registry";
+// Bundled snapshots of the mined exports for deployments where the repo
+// filesystem is ephemeral/absent (Vercel functions). Local/eve-start
+// servers read the live files first; these are the deploy-time fallback.
+import bundledRlvr from "../../exports/rlvr-episodes.jsonl?raw";
+import bundledAbstention from "../../exports/abstention-pairs.jsonl?raw";
 import { parseDisabledSkills } from "../lib/skill-ablation";
 
 // Control Room data API. Routes are registered both at /api/* (spec paths;
@@ -21,6 +26,8 @@ async function readText(relPath: string): Promise<string | null> {
     const { join } = await import("node:path");
     return await readFile(join(process.cwd(), relPath), "utf8");
   } catch {
+    if (relPath === "exports/rlvr-episodes.jsonl") return bundledRlvr;
+    if (relPath === "exports/abstention-pairs.jsonl") return bundledAbstention;
     return null;
   }
 }

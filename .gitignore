@@ -6,7 +6,6 @@ node_modules/
 .output/
 dist/
 .vercel/
-exports/*.jsonl
 exports/draft-prs/
 exports/prune-list.json
 exports/audit-trail.jsonl
