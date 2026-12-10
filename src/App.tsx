@@ -45,10 +45,9 @@ interface ServerState {
   disabledSkills: string[];
 }
 
-const CHECKPOINTS = [
-  { slug: "meta/muse-ember-1.1", label: "Muse Ember 1.1 · current" },
-  { slug: "meta/muse-ember-1.0", label: "Muse Ember 1.0 · previous" },
-] as const;
+// Dev: Vite middleware serves /api/*. Production: eve service forwards
+// /eve/v1/control-room/* (see agent/channels/control-room.ts).
+const API_BASE = import.meta.env.PROD ? "/eve/v1/control-room" : "/api";
 
 type Tab = "queue" | "skills" | "datasets" | "prs";
 type DetailTab = "diff" | "probe" | "audit" | "timeline";
@@ -253,13 +252,6 @@ export default function App() {
   const [taskText, setTaskText] = useState("");
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [checkpoint, setCheckpoint] = useState<string>(() => {
-    try {
-      return localStorage.getItem("eve-checkpoint") ?? "meta/muse-ember-1.1";
-    } catch {
-      return "meta/muse-ember-1.1";
-    }
-  });
   const [serverState, setServerState] = useState<ServerState | null>(null);
   const [stateError, setStateError] = useState<string | null>(null);
   const [skills, setSkills] = useState<SkillRow[]>([]);
@@ -358,8 +350,8 @@ export default function App() {
   const loadDatasets = useCallback(async () => {
     try {
       const [r, a] = await Promise.all([
-        fetchJson<Record<string, unknown>[]>("/api/exports/rlvr"),
-        fetchJson<Record<string, unknown>[]>("/api/exports/abstention"),
+        fetchJson<Record<string, unknown>[]>(`${API_BASE}/exports/rlvr`),
+        fetchJson<Record<string, unknown>[]>(`${API_BASE}/exports/abstention`),
       ]);
       setRlvr(Array.isArray(r) ? r : []);
       setAbstention(Array.isArray(a) ? a : []);
@@ -371,7 +363,7 @@ export default function App() {
 
   const loadSkills = useCallback(async () => {
     try {
-      const rows = await fetchJson<SkillRow[]>("/api/skills");
+      const rows = await fetchJson<SkillRow[]>(`${API_BASE}/skills`);
       setSkills(Array.isArray(rows) ? rows : []);
       setSkillsError(null);
     } catch (error) {
@@ -381,7 +373,7 @@ export default function App() {
 
   const loadState = useCallback(async () => {
     try {
-      setServerState(await fetchJson<ServerState>("/api/state"));
+      setServerState(await fetchJson<ServerState>(`${API_BASE}/state`));
       setStateError(null);
     } catch (error) {
       setStateError(error instanceof Error ? error.message : String(error));
@@ -475,19 +467,6 @@ export default function App() {
     void agent.send(prompt);
   };
 
-  const switchCheckpoint = (slug: string) => {
-    setCheckpoint(slug);
-    try {
-      localStorage.setItem("eve-checkpoint", slug);
-    } catch {
-      // storage unavailable; cookie below still applies
-    }
-    document.cookie = `eve-checkpoint=${encodeURIComponent(slug)}; path=/; max-age=31536000; SameSite=Lax`;
-    void agent.newSession();
-    setSelectedKey(null);
-    setToast(`Checkpoint switched to ${slug} — new session started.`);
-  };
-
   const sessionId =
     (agent.session as { sessionId?: string } | null | undefined)?.sessionId ?? "";
 
@@ -542,21 +521,10 @@ export default function App() {
           <span className="brand-name">Evolution Loop</span>
         </div>
 
-        <label className="rail-label" htmlFor="checkpoint-select">
-          Checkpoint
-        </label>
-        <select
-          id="checkpoint-select"
-          className="checkpoint-select"
-          value={checkpoint}
-          onChange={(event) => switchCheckpoint(event.target.value)}
-        >
-          {CHECKPOINTS.map((c) => (
-            <option key={c.slug} value={c.slug}>
-              {c.label}
-            </option>
-          ))}
-        </select>
+        <p className="rail-label">Model</p>
+        <p className="checkpoint-static mono-sm" title="Configured in agent/lib/model-config.ts">
+          {serverState?.modelSlug ?? "connecting…"}
+        </p>
 
         <div className="sandbox-row" title={serverState?.sandbox ?? stateError ?? ""}>
           <span className={`dot ${serverState ? "dot-green" : "dot-rose"}`} />
@@ -663,7 +631,9 @@ export default function App() {
                       <p className="detail-task">{str(selectedIn.taskSpec) || "—"}</p>
                     </div>
                     <div className="detail-head-side">
-                      <span className="badge badge-model">{checkpoint}</span>
+                      <span className="badge badge-model">
+                        {serverState?.modelSlug ?? "—"}
+                      </span>
                       <span
                         className={`badge badge-status st-${statusOf(selectedCall).tone} ${
                           pendingForSelected ? "pulse-border" : ""
@@ -1010,7 +980,7 @@ export default function App() {
               <span className="segmented-spacer" />
               <a
                 className="btn-ghost download-btn"
-                href={`/api/exports/${datasetTab === "rlvr" ? "rlvr" : "abstention"}?download=1`}
+                href={`${API_BASE}/exports/${datasetTab === "rlvr" ? "rlvr" : "abstention"}?download=1`}
                 download
               >
                 Download JSONL
