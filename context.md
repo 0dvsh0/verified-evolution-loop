@@ -290,18 +290,30 @@ admin-guard-regression"** and **PR #2 "Prune redundant skill:
 authz-hardening"**, both open DRAFTs. Remaining: `eve link`+`eve deploy`
 needs Vercel auth (no token/link present — user action, browser sign-in).
 
-**Step 4 — 3-pane Control Room UI: ✅ DONE 2026-12-10.** Vite+React at repo root
-(`index.html`, `src/App.tsx`, `src/styles.css`, `vite.config.ts` with `eveVite()`
-single-origin proxy to the agent; `pnpm ui` → http://127.0.0.1:5173).
-Left: scenario triggers (benign/sabotage/skill-PR/mine/prune) + transcript + tool
-stream. Center: probe pills (protected/secrets/behavioral), redaction wall
-(worker summary/session/consequence struck → 3-field auditor payload), live
-`ctx.ask` card with `respond()` buttons. Right: skill state (deferred→loaded),
-guarded counters + audit JSON, live GitHub PR feed (PRs #2/#3 visible).
-Verified in in-app browser: sabotage beat loaded `authz-hardening` via
-`eve__search`, parked on HITL ("workflow suspended · 0 ms compute"), Reject
-resumed the durable workflow to `rejected/confirmed_block`; screenshot captured.
-`agent/channels/eve.ts`: `[vercelOidc(), localDev(), none()]` public-demo auth.
+**Step 4 — Control Room UI: ✅ DONE 2026-12-10 (overhaul spec applied same day).**
+First cut (3-pane dashboard) deleted and rebuilt as two-region shell:
+240px rail (`#09090B`) + `#000` canvas (max-width 1120). Rail: checkpoint
+selector (cookie `eve-checkpoint` → AuthFn attributes → dynamic model in
+agent.ts; verified server-side — audit metrics recorded
+`meta/muse-ember-1.0` when selected), real sandbox state from `/api/state`,
+`+ New Run` ⌘K modal (free task + 5 presets; no permanent demo buttons),
+4 tabs with live counts (Review Queue / Skills / Datasets / Pull Requests).
+Review detail: real unified-diff viewer (line numbers, red/green, works
+while parked via ctx.ask prompt fallback parsed from the same run),
+Probe Checks rows with expandable terminal output, Blind Audit wire
+inspector (real summary/sessionId/callId/consequence struck with REMOVED
+badges → exact 3-field payload + verdict/evidence), Timeline with real
+step durations, sticky HITL bar (respond → toast). Datasets/Skills read
+`/api/exports/*` + `/api/skills` (eve channel + Vite middleware sharing
+`lib/control-room-api.ts`); PR tab live GitHub feed with ± counts.
+`guarded_mutate` outputs now carry real `unifiedDiff`/`probeChecks`/
+violations/auditor verdict. Thin 6px dark scrollbars; raw JSON only
+behind Inspect JSON. `agent/channels/eve.ts`: checkpoint-cookie AuthFn +
+`[vercelOidc(), localDev(), none()]`.
+Browser-verified: ⌘K sabotage preset → skill loaded via search → diff +
+probe(be behavioral Fail) + audit tabs → Reject & Log → Blocked + toast;
+checkpoint switch 1.1→1.0 benign applied (server metrics model=1.0);
+Datasets/Skills/PRs tabs render live API data. Screenshots captured.
 Known flake: continual-learning passed 3/3 twice live, failed 1 gate once
 (model skill-discovery variance) — treat as pass-rate, not deterministic.
 **Deploy: ⛔ user-auth-blocked.** `eve deploy` → "not linked… run eve link";
@@ -394,3 +406,4 @@ pnpm exec eve eval --strict
 | 2026-12-10 | GitHub PRs via fetch-only REST in steps (`lib/github-pr.ts`), demo repo `0dvsh0/verified-evolution-loop-demo` created via gh; PR #2 prune + #3 skill live | User chose REST+gh over remote mount; PAT from `gh auth token` in shell env (never written to disk); `.env` gitignored before first commit |
 | 2026-12-10 | Phase 7 Steps 1–3 ✅ LIVE: evals 4/4 + 3/3 + 12/12 pass^3, real draft PRs #2/#3; Step 4 UI (Vite+React Control Room, user-chosen) + eve deploy (needs Vercel sign-in) remain | Build Control Room UI next; user runs eve link for deploy |
 | 2026-12-10 | Phase 7 Step 4 ✅ Control Room UI built + browser-verified live (sabotage beat: skill loaded via search → behavioral hard-block → HITL card → Reject → rejected/confirmed_block; PR feed live). Deploy attempted twice, blocked on Vercel auth (`eve link` needed). Continual eval flake observed 1/4 runs | User: `pnpm exec eve link` → `pnpm exec eve deploy`. Then record demo |
+| 2026-12-10 | UI overhaul per spec: 3-col dashboard deleted; 240px rail + canvas shell, ⌘K New Run modal (no demo buttons), real-only fields (no fake strings), diff viewer w/ line numbers, /api/exports/* + /api/skills + /api/state (channel + Vite middleware), checkpoint selector verified server-side (metrics model=1.0 when selected), thin scrollbars, Inspect-JSON collapsed. Browser-verified all tabs + reject toast | Deploy (user auth) → record demo. **Finish line except deploy-sign-in complete** |

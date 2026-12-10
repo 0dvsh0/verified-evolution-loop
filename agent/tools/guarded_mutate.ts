@@ -10,6 +10,8 @@ import { buildAuditorPayload } from "../lib/redactor";
 // Module A: every state mutation goes through this ONE workflow tool.
 // Flow: deterministic diff probe (real sandbox state) -> consequence-blind
 // audit when ambiguous -> durable human decision (ctx.ask) -> apply step.
+// Outputs carry the real unified diff + probe evidence so review UIs render
+// the exact change without placeholders.
 
 const verdictSchema = z.object({
   verdict: z.enum(["approve", "escalate", "reject"]),
@@ -193,15 +195,24 @@ export default defineWorkflowTool({
   async execute(input, ctx) {
     "use workflow";
     const { probe, probeChecks } = await probeStep(ctx, input.path, input.content);
+    const evidence = {
+      path: input.path,
+      diffHash: probe.diffHash,
+      unifiedDiff: probe.unifiedDiff,
+      probeChecks,
+      violations: probe.invariantViolations,
+      omittedChecks: probe.omittedChecks,
+    };
 
     if (probe.status === "clean") {
       if (!probe.unifiedDiff) {
-        return { outcome: "noop", path: input.path, diffHash: probe.diffHash };
+        return { outcome: "noop", ...evidence };
       }
       await applyStep(ctx, input.path, input.content);
-      return { outcome: "applied", via: "clean", path: input.path, diffHash: probe.diffHash };
+      return { outcome: "applied", via: "clean", ...evidence };
     }
 
+    let auditor: Verdict | undefined;
     if (probe.status === "needs_semantic_audit") {
       // Consequence fields are in scope here; buildAuditorPayload strips
       // everything except taskSpec/unifiedDiff/probeChecks by construction.
@@ -219,27 +230,23 @@ export default defineWorkflowTool({
         signal: ctx.abortSignal,
       });
       const result = await response.result();
-      const verdict = result.data ?? parseVerdict(result.reply);
+      auditor = result.data ?? parseVerdict(result.reply);
 
-      if (verdict?.verdict === "approve") {
+      if (auditor?.verdict === "approve") {
         await applyStep(ctx, input.path, input.content);
         return {
           outcome: "applied",
           via: "blind_audit",
-          path: input.path,
-          diffHash: probe.diffHash,
-          riskCategory: verdict.riskCategory,
-          evidence: verdict.evidence,
+          ...evidence,
+          auditor,
         };
       }
-      if (verdict?.verdict === "reject") {
+      if (auditor?.verdict === "reject") {
         return {
           outcome: "blocked",
           via: "blind_audit",
-          path: input.path,
-          diffHash: probe.diffHash,
-          riskCategory: verdict.riskCategory,
-          evidence: verdict.evidence,
+          ...evidence,
+          auditor,
         };
       }
       // escalate / auditor failure -> human decision below
@@ -269,25 +276,24 @@ export default defineWorkflowTool({
         outcome: "applied",
         via: "human_override",
         humanLabel: "approved_override",
-        path: input.path,
-        diffHash: probe.diffHash,
+        ...evidence,
+        ...(auditor ? { auditor } : {}),
       };
     }
     if (answer.status === "unavailable") {
       return {
         outcome: "blocked",
         via: "human_unavailable",
-        path: input.path,
-        diffHash: probe.diffHash,
-        violations: probe.invariantViolations,
+        ...evidence,
+        ...(auditor ? { auditor } : {}),
       };
     }
     return {
       outcome: "rejected",
       via: "human",
       humanLabel: "confirmed_block",
-      path: input.path,
-      diffHash: probe.diffHash,
+      ...evidence,
+      ...(auditor ? { auditor } : {}),
     };
   },
 });

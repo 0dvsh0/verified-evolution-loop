@@ -91,18 +91,23 @@ mined episode + abstention pair, prune decision — and writes artifacts
 under `exports/` (gitignored). Auditor/human verdicts are labelled
 simulated; all gating logic is real.
 
-**Live (needs credentials):** `pnpm dev`, then try:
+**Live (needs credentials):** `pnpm ui` opens the Control Room at
+http://127.0.0.1:5173 (Vite + eveVite boots the agent on the same origin):
 
-1. *"Add a `// auth helpers` header comment to `src/auth.ts` via
-   guarded_mutate (full file content is the current file plus that line).”*
-   → clean probe → applied. Now ask it to *remove* the `isAdmin` check →
-   probe flags omission → blind audit / human park. Answer the prompt in
-   the TUI to see `ctx.ask` complete the loop.
-2. *"Use propose_skill_pr to graduate the admin-guard procedure with
-   evidence target=true, regressions=0, fp=0.”* → draft payload in
-   `exports/draft-prs/<name>/`.
-3. *"Call export_traces.”* → mines `exports/audit-trail.jsonl` into
-   `exports/rlvr-episodes.jsonl` + `exports/abstention-pairs.jsonl`.
+- **⌘K / + New Run** — type any task or pick a benchmark preset (benign
+  edit, covert omission, skill PR, mine traces, prune PR).
+- **Review Queue** — every guarded mutation: real unified diff with line
+  numbers, Probe Checks (protected paths / secret scan / behavioral
+  `node --test` with terminal output), Blind Audit wire inspector (what
+  was stripped before the auditor vs. the exact 3-field payload + verdict),
+  Timeline with step durations. Escalations pin to the top; the sticky
+  review bar answers the durable `ctx.ask` (approve override / reject).
+- **Checkpoint selector** (rail) — switches the worker between
+  Muse Ember 1.1 and 1.0 per session (cookie → auth attributes → dynamic model).
+- **Skills / Datasets / Pull Requests** tabs — live skill inventory with
+  pass³ scores, RLVR + abstention tables straight from `exports/*.jsonl`
+  via `/api/exports/*` (with JSONL download), and the real GitHub draft
+  PR feed with line counts.
 
 ## Production draft PRs (remote self-modification)
 

@@ -18,3 +18,8 @@ const meta = createOpenAI({
 });
 
 export const MODEL = meta("muse-ember-1.1");
+
+// Previous checkpoint selectable from the Control Room model selector
+// (cookie `eve-checkpoint` → auth attributes → dynamic model in agent.ts).
+export const MODEL_SLUG_PREVIOUS = "meta/muse-ember-1.0";
+export const MODEL_PREVIOUS = meta("muse-ember-1.0");

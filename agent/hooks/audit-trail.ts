@@ -1,6 +1,6 @@
 import { appendFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { call, usage, type SessionView } from "eve/events";
+import { call, runs, usage, type SessionView } from "eve/events";
 import { defineHook } from "eve/hooks";
 import { MODEL_SLUG } from "../lib/model-config";
 
@@ -45,7 +45,21 @@ function extractMetrics(
   } catch {
     latencyMs = null;
   }
-  return { model: MODEL_SLUG, sessionTokens, latencyMs };
+  let model = MODEL_SLUG;
+  try {
+    const list = runs(view) as unknown as Record<string, unknown>[];
+    const last = list[list.length - 1];
+    const candidate =
+      (last?.model as Record<string, unknown> | undefined)?.id ??
+      last?.modelId ??
+      last?.model_id;
+    if (typeof candidate === "string" && candidate.length > 0) {
+      model = candidate.includes("/") ? candidate : `meta/${candidate}`;
+    }
+  } catch {
+    // keep configured slug
+  }
+  return { model, sessionTokens, latencyMs };
 }
 
 function extractInput(input: unknown): { taskSpec: string | null; path: string | null } {

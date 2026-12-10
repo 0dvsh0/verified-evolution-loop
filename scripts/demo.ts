@@ -105,7 +105,7 @@ const candidate = {
     scope_paths: "src/auth/**,src/auth.ts",
     origin_run_id: "demo-run-001",
     target_eval_id: "continual-learning/0000",
-    min_model_baseline: "openai/gpt-6-luna-fast",
+    min_model_baseline: "meta/muse-ember-1.1",
   },
   body: [
     "# Admin guard regression",
@@ -169,7 +169,7 @@ const auditJsonl = [
       path: "src/auth.ts",
       diffHash: "demoapplied123",
     },
-    metrics: { model: "openai/gpt-6-luna-fast", sessionTokens: 9800, latencyMs: 1240 },
+    metrics: { model: "meta/muse-ember-1.1", sessionTokens: 9800, latencyMs: 1240 },
   },
 ]
   .map((r) => JSON.stringify(r))
