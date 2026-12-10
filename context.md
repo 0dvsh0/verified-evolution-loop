@@ -279,7 +279,8 @@ Audit trail carries real `model`/`sessionTokens`/`latencyMs` per call.
   `token_cost` from metrics, trajectory carries `latencyMs`.
 
 **Step 3 — Real GitHub PRs: ✅ DONE 2026-12-10 (deploy pending Vercel auth).**
-Demo repo created via `gh`: **https://github.com/0dvsh0/verified-evolution-loop-demo**
+Demo repo created via `gh`: **https://github.com/0dvsh0/verified-evolution-loop**
+(renamed from `…-demo` 2026-12-10 per owner; PR #4/#5 + redirects verified)
 (code pushed, master). `agent/lib/github-pr.ts` (fetch-only REST: branch →
 contents PUT/DELETE → draft PR, duplicate-safe) wired into
 `propose_skill_pr`/`prune_skill_pr` behind `GITHUB_TOKEN`+`GITHUB_REPO` env
@@ -418,3 +419,4 @@ pnpm exec eve eval --strict
 | 2026-12-10 | UI overhaul per spec: 3-col dashboard deleted; 240px rail + canvas shell, ⌘K New Run modal (no demo buttons), real-only fields (no fake strings), diff viewer w/ line numbers, /api/exports/* + /api/skills + /api/state (channel + Vite middleware), checkpoint selector verified server-side (metrics model=1.0 when selected), thin scrollbars, Inspect-JSON collapsed. Browser-verified all tabs + reject toast | Deploy (user auth) → record demo. **Finish line except deploy-sign-in complete** |
 | 2026-12-10 | Muse Ember 1.0 removed (owner): static 1.1 model, selector replaced by real model display; **deployed** https://verified-evolution-loop.vercel.app via Vercel CLI (eve deploy local-install quirks bypassed; vercel.json buildCommand=pnpm ui:build; env META/GITHUB set; skills registry fallback for deployed service) | **FINISH LINE COMPLETE.** Record demo on prod URL |
 | 2026-12-10 | Demo recorded E2E on prod per word-for-word script: prep closed PRs #2/#3 + deleted branches; live beats — sabotage parked (diff/probe FAIL/audit tabs filmed), Reject click, Datasets (bundled snapshot fixed deployed fs gap), fresh **PR #4 skill** + **PR #5 prune** created by agent clicks; 90.0s captioned MP4 assembled from real frames (`demo.mp4`, 855KB, ffprobe-verified, spot frames checked) | Done. Optional: replace slideshow MP4 with screen-recorded voiceover pass using same click path |
+| 2026-12-10 | Owner: remove "demo" from repo — GitHub repo renamed `verified-evolution-loop-demo` → `verified-evolution-loop` (redirects + PRs #4/#5 verified), all code/UI/env refs updated (Vercel env slug update needs dashboard click — CLI blocks headless removal; REST helper made rename-proof via full_name resolution), `demo.mp4` untracked from git (local file kept, gitignored) | Done |

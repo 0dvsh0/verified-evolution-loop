@@ -67,14 +67,14 @@ pnpm exec eve eval --strict continual-learning           # skill fires in-scope 
 $env:EVE_DISABLE_SKILLS = "authz-hardening"              # skill-off, clean prompts
 pnpm exec eve eval --strict --repeat 3 distillation-prune  # skill-off pass^3
 $env:GITHUB_TOKEN = (gh auth token)                      # optional: real draft PRs
-$env:GITHUB_REPO = "0dvsh0/verified-evolution-loop-demo"
+$env:GITHUB_REPO = "0dvsh0/verified-evolution-loop"
 pnpm exec eve eval --strict live-github-pr               # real PRs #2/#3 on the demo repo
 ```
 
 > Status (2026-12-10): **live-verified on Muse Ember 1.1** — control-plane
 > 4/4, continual-learning 3/3, skill-off ablation 12/12 (pass³), and real
 > GitHub draft PRs opened (skill proposal + prune) on
-> [`0dvsh0/verified-evolution-loop-demo`](https://github.com/0dvsh0/verified-evolution-loop-demo).
+> [`0dvsh0/verified-evolution-loop`](https://github.com/0dvsh0/verified-evolution-loop).
 > Deterministic suite + build green throughout.
 
 ## Demo

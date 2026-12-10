@@ -3,7 +3,7 @@ import { defineEval } from "eve/evals";
 // Live GitHub draft-PR wiring (Step 3). Skips unless the eval process has
 // GITHUB_TOKEN + GITHUB_REPO (owner/repo) — e.g.
 //   $env:GITHUB_TOKEN = (gh auth token)
-//   $env:GITHUB_REPO = "0dvsh0/verified-evolution-loop-demo"
+//   $env:GITHUB_REPO = "0dvsh0/verified-evolution-loop"
 //   pnpm exec eve eval --strict live-github-pr
 // Creates REAL draft PRs on the demo repo via the tools' GitHub REST step:
 // case 0000 proposes a skill, case 0001 proposes pruning authz-hardening

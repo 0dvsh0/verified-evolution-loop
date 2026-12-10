@@ -384,7 +384,7 @@ export default function App() {
   const loadPrs = useCallback(async () => {
     try {
       const res = await fetch(
-        "https://api.github.com/repos/0dvsh0/verified-evolution-loop-demo/pulls?state=open&per_page=20",
+        "https://api.github.com/repos/0dvsh0/verified-evolution-loop/pulls?state=open&per_page=20",
       );
       if (!res.ok) throw new Error(`GitHub returned ${res.status}.`);
       const list = (await res.json()) as GhPr[];
@@ -393,7 +393,7 @@ export default function App() {
         list.map(async (pr) => {
           try {
             const detail = await fetch(
-              `https://api.github.com/repos/0dvsh0/verified-evolution-loop-demo/pulls/${pr.number}`,
+              `https://api.github.com/repos/0dvsh0/verified-evolution-loop/pulls/${pr.number}`,
             );
             if (!detail.ok) return pr;
             const data = (await detail.json()) as {
@@ -1091,7 +1091,7 @@ export default function App() {
             <h1 className="page-title">Pull Requests</h1>
             <p className="page-sub">
               Real GitHub draft PRs from the agent — skill proposals and pruning PRs on{" "}
-              <span className="mono-sm">0dvsh0/verified-evolution-loop-demo</span>.
+              <span className="mono-sm">0dvsh0/verified-evolution-loop</span>.
             </p>
             {prError ? (
               <div className="error-banner">

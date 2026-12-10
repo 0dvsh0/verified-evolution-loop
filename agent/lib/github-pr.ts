@@ -81,13 +81,25 @@ async function api(
 }
 
 export async function createDraftPr(req: CreateDraftPrRequest): Promise<CreatedPr> {
-  const { token, owner, repo } = req;
+  const { token } = req;
+  // Resolve renames: GitHub redirects old slugs, but POSTs must target the
+  // canonical full_name directly (redirects would drop the body).
+  let { owner, repo } = req;
   const message = req.commitMessage ?? req.title;
+
+  const repoInfo = await api(token, "GET", `/repos/${owner}/${repo}`);
+  const fullName =
+    typeof repoInfo.data.full_name === "string" ? repoInfo.data.full_name : `${owner}/${repo}`;
+  const [resolvedOwner, resolvedRepo] = fullName.split("/");
+  if (resolvedOwner && resolvedRepo) {
+    owner = resolvedOwner;
+    repo = resolvedRepo;
+  }
 
   let baseBranch = req.baseBranch;
   if (!baseBranch) {
-    const { data } = await api(token, "GET", `/repos/${owner}/${repo}`);
-    baseBranch = typeof data.default_branch === "string" ? data.default_branch : "main";
+    baseBranch =
+      typeof repoInfo.data.default_branch === "string" ? repoInfo.data.default_branch : "main";
   }
 
   const baseRef = await api(token, "GET", `/repos/${owner}/${repo}/git/ref/heads/${baseBranch}`);

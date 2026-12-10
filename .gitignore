@@ -6,6 +6,7 @@ node_modules/
 .output/
 dist/
 demo-frames/
+demo.mp4
 .vercel/
 exports/draft-prs/
 exports/prune-list.json
